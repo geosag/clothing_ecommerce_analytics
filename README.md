@@ -66,10 +66,106 @@ The underlying data model has been optimized for Power BI, transitioning from a 
 
 ```text
 ecommerce_analytics/
-├── postgres_database/
+├── postgres_db/
+│   ├── database_schema.png
 │   └── select_queries.sql
+├── data_model/
+│   └── PBI_model_view.png
 ├── .gitignore
 └── README.md
+
+## Key DAX Measures
+
+To evaluate funnel conversions, financial risks, and supply chain efficiency, several custom DAX measures were developed utilizing advanced table functions, context transition, and conditional filtering. Some of them include:
+
+**1. Revenue at Risk**
+Translates behavioral data into financial impact by isolating user sessions that included cart additions but no purchases (using set operations), and then calculating the total retail value of the abandoned products.
+
+```dax
+Revenue at Risk = 
+    VAR _CartSessions = 
+        CALCULATETABLE(
+            VALUES(events[session_id]), 
+            events[event_type] = "cart"
+        )
+    VAR _PurchaseSessions = 
+        CALCULATETABLE(
+            VALUES(events[session_id]), 
+            events[event_type] = "purchase"
+        )
+    VAR _AbandonedSessions = 
+        EXCEPT(_CartSessions, _PurchaseSessions)
+RETURN
+    CALCULATE(
+        SUMX(events, RELATED(products[retail_price])), 
+        KEEPFILTERS(_AbandonedSessions),
+        events[event_type] = "product" 
+    )
+```
+
+**2. Composite Brand Health Score**
+A custom measure that balances profitability against product satisfaction by penalizing the profit margin with the actual return rate.
+
+```dax
+Total Sales Revenue = SUM(order_items[sale_price])
+
+Total Profit = SUMX(order_items, order_items[sale_price] - RELATED(products[cost]))
+
+Margin % = DIVIDE([Total Profit],[Total Sales Revenue], 0)
+
+Return Rate % = 
+    DIVIDE(
+        CALCULATE(COUNTROWS(order_items), order_items[status] = "Returned"),
+        CALCULATE(COUNTROWS(order_items), order_items[status] IN {"Complete", "Returned"}), 
+        0
+    )
+
+Brand Health Score % = [Margin %] - [Return Rate %]
+```
+
+**3. Cart Abandonment Rate (%)**
+Evaluates the e-commerce purchase funnel by calculating the exact drop-off ratio between sessions with cart events and successful purchase events.
+
+```dax
+Cart Abandonment Rate (%) - KPI = 
+    VAR _CartPurchaseSessions = 
+        CALCULATE(
+            DISTINCTCOUNT(events[session_id]),
+            events[event_type] IN {"Cart", "Purchase"}
+        )
+    VAR _PurchaseSessions = 
+        CALCULATE(
+            DISTINCTCOUNT(events[session_id]),
+            events[event_type] = "Purchase"
+        )
+    VAR _CartSessions = 
+        CALCULATE(
+            DISTINCTCOUNT(events[session_id]),
+            events[event_type] = "Cart"
+        )
+    VAR _AbandonedSessions = _CartPurchaseSessions - _PurchaseSessions
+RETURN
+    DIVIDE(_AbandonedSessions, _CartSessions, 0)
+```
+
+**4. On-Time Delivery Rate (%)**
+Tracks supply chain and fulfillment efficiency by calculating the percentage of successfully delivered (or returned) items that reached the customer within a strict 3-day service level agreement (SLA).
+
+```dax
+On-Time Delivery Rate % = 
+DIVIDE(
+    CALCULATE(
+        COUNTROWS(order_items), 
+        order_items[status] IN {"Complete", "Returned"},
+        order_items[Lead Time (Days)] <= 3
+    ),
+    CALCULATE(
+        COUNTROWS(order_items), 
+        order_items[status] IN {"Complete", "Returned"}
+    ),
+    0
+)
+```
 
 ---
 
@@ -83,6 +179,8 @@ ecommerce_analytics/
 ## Project Context
 
 This project was developed collaboratively as part of a team project during the **Business Intelligence Bootcamp** at **Big Blue Data Academy**.
+
+*Note: Dataset used in this project was provided by Big Blue Data Academy.*
 
 ---
 *Built by [Georgios Sagris](https://www.linkedin.com/in/georgesagris/), [Dorothea Alexandropoulou](https://www.linkedin.com/in/dorothea-alexandropoulou/) & [Georgios Laskaris](https://www.linkedin.com/in/giwrgos-laskaris/)
