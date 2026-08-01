@@ -101,19 +101,9 @@ RETURN
 A custom measure that balances profitability against product satisfaction by penalizing the profit margin with the actual return rate.
 
 ```dax
-Total Sales Revenue = 
-    CALCULATE(
-        SUM(order_items[sale_price]), 
-        order_items[status] <> "Cancelled", 
-        order_items[status] <> "Returned"
-    )
+Total Sales Revenue = CALCULATE(SUM(order_items[sale_price]), order_items[status] = "Complete")
 
-Total Profit = 
-    CALCULATE(
-        SUMX(order_items, order_items[sale_price] - RELATED(products[cost])), 
-        order_items[status] <> "Cancelled", 
-        order_items[status] <> "Returned"
-    )
+Total Profit = CALCULATE(SUMX(order_items, order_items[sale_price] - RELATED(products[cost])), order_items[status] = "Complete")
 
 Margin % = DIVIDE([Total Profit], [Total Sales Revenue], 0)
 
