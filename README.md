@@ -78,40 +78,44 @@ ecommerce_analytics/
 
 To evaluate funnel conversions, financial risks, and supply chain efficiency, several custom DAX measures were developed utilizing advanced table functions, context transition, and conditional filtering. Some of them include:
 
-**1. Revenue at Risk**
-Translates behavioral data into financial impact by isolating user sessions that included cart additions but no purchases (using set operations), and then calculating the total retail value of the abandoned products.
+**1. Estimeated Revenue at Risk**
+Estimates lost revenue by isolating sessions with a cart addition but no purchase, then valuing each at the retail price of the product viewed immediately before the cart action. A proxy for what was added, since cart events don't record which product was carted.
 
 ```dax
-Revenue at Risk = 
-    VAR _CartSessions = 
-        CALCULATETABLE(
-            VALUES(events[session_id]), 
-            events[event_type] = "cart"
+Estimated Revenue at Risk = 
+    VAR _AbandonedSessions =
+        EXCEPT(
+            CALCULATETABLE(VALUES(events[session_id]), events[event_type] = "cart"),
+            CALCULATETABLE(VALUES(events[session_id]), events[event_type] = "purchase")
         )
-    VAR _PurchaseSessions = 
-        CALCULATETABLE(
-            VALUES(events[session_id]), 
-            events[event_type] = "purchase"
-        )
-    VAR _AbandonedSessions = 
-        EXCEPT(_CartSessions, _PurchaseSessions)
 RETURN
     CALCULATE(
-        SUMX(events, RELATED(products[retail_price])), 
+        SUMX(events, RELATED(products[retail_price])),
         KEEPFILTERS(_AbandonedSessions),
-        events[event_type] = "product" 
+        events[event_type] = "product",
+        events[next_event_type] = "cart"
     )
 ```
 
-**2. Composite Brand Health Score**
+**2. Brand Health Score**
 A custom measure that balances profitability against product satisfaction by penalizing the profit margin with the actual return rate.
 
 ```dax
-Total Sales Revenue = SUM(order_items[sale_price])
+Total Sales Revenue = 
+    CALCULATE(
+        SUM(order_items[sale_price]), 
+        order_items[status] <> "Cancelled", 
+        order_items[status] <> "Returned"
+    )
 
-Total Profit = SUMX(order_items, order_items[sale_price] - RELATED(products[cost]))
+Total Profit = 
+    CALCULATE(
+        SUMX(order_items, order_items[sale_price] - RELATED(products[cost])), 
+        order_items[status] <> "Cancelled", 
+        order_items[status] <> "Returned"
+    )
 
-Margin % = DIVIDE([Total Profit],[Total Sales Revenue], 0)
+Margin % = DIVIDE([Total Profit], [Total Sales Revenue], 0)
 
 Return Rate % = 
     DIVIDE(
@@ -127,21 +131,21 @@ Brand Health Score % = [Margin %] - [Return Rate %]
 Evaluates the e-commerce purchase funnel by calculating the exact drop-off ratio between sessions with cart events and successful purchase events.
 
 ```dax
-Cart Abandonment Rate (%) - KPI = 
+Cart Abandonment Rate (%) = 
     VAR _CartPurchaseSessions = 
         CALCULATE(
             DISTINCTCOUNT(events[session_id]),
-            events[event_type] IN {"Cart", "Purchase"}
+            events[event_type] IN {"cart", "purchase"}
         )
     VAR _PurchaseSessions = 
         CALCULATE(
             DISTINCTCOUNT(events[session_id]),
-            events[event_type] = "Purchase"
+            events[event_type] = "purchase"
         )
     VAR _CartSessions = 
         CALCULATE(
             DISTINCTCOUNT(events[session_id]),
-            events[event_type] = "Cart"
+            events[event_type] = "cart"
         )
     VAR _AbandonedSessions = _CartPurchaseSessions - _PurchaseSessions
 RETURN
@@ -153,18 +157,18 @@ Tracks supply chain and fulfillment efficiency by calculating the percentage of 
 
 ```dax
 On-Time Delivery Rate % = 
-DIVIDE(
-    CALCULATE(
-        COUNTROWS(order_items), 
-        order_items[status] IN {"Complete", "Returned"},
-        order_items[Lead Time (Days)] <= 3
-    ),
-    CALCULATE(
-        COUNTROWS(order_items), 
-        order_items[status] IN {"Complete", "Returned"}
-    ),
-    0
-)
+    DIVIDE(
+        CALCULATE(
+            COUNTROWS(order_items), 
+            order_items[status] IN {"Complete", "Returned"},
+            order_items[Lead Time (Days)] <= 3
+        ),
+        CALCULATE(
+            COUNTROWS(order_items), 
+            order_items[status] IN {"Complete", "Returned"}
+        ),
+        0
+    )
 ```
 
 ---
